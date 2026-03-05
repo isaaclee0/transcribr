@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Transcribr</title>
+  <style>
+    :root {
+      --bg: #0f0f12;
+      --surface: #18181c;
+      --border: #2a2a30;
+      --text: #e4e4e7;
+      --muted: #71717a;
+      --accent: #a78bfa;
+      --accent-hover: #c4b5fd;
+      --error: #f87171;
+      --success: #34d399;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: "DM Sans", system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      margin: 0;
+      padding: 2rem;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+    h1 {
+      font-size: 1.75rem;
+      font-weight: 600;
+      margin-bottom: 0.5rem;
+      letter-spacing: -0.02em;
+    }
+    .sub {
+      color: var(--muted);
+      font-size: 0.95rem;
+      margin-bottom: 2rem;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 2rem;
+      width: 100%;
+      max-width: 420px;
+    }
+    .dropzone {
+      border: 2px dashed var(--border);
+      border-radius: 10px;
+      padding: 2.5rem 1.5rem;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.2s;
+    }
+    .dropzone:hover, .dropzone.dragover {
+      border-color: var(--accent);
+      background: rgba(167, 139, 250, 0.06);
+    }
+    .dropzone input { display: none; }
+    .dropzone p { margin: 0; color: var(--muted); font-size: 0.9rem; }
+    .dropzone strong { color: var(--text); }
+    .model-row {
+      margin-top: 1.25rem;
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+    .model-row label { font-size: 0.9rem; color: var(--muted); }
+    .model-row select {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 0.4rem 0.75rem;
+      border-radius: 6px;
+      font-size: 0.9rem;
+    }
+    .btn {
+      margin-top: 1.25rem;
+      width: 100%;
+      padding: 0.75rem 1rem;
+      background: var(--accent);
+      color: var(--bg);
+      border: none;
+      border-radius: 8px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    .btn:hover { background: var(--accent-hover); }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .status {
+      margin-top: 1.25rem;
+      padding: 0.75rem 1rem;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      display: none;
+    }
+    .status.visible { display: block; }
+    .status.processing { background: rgba(167, 139, 250, 0.12); color: var(--accent); }
+    .status.error { background: rgba(248, 113, 113, 0.12); color: var(--error); }
+    .status.done { background: rgba(52, 211, 153, 0.12); color: var(--success); }
+    .downloads { margin-top: 0.75rem; display: flex; gap: 0.5rem; flex-wrap: wrap; }
+    .downloads a {
+      color: var(--accent);
+      text-decoration: none;
+      font-size: 0.9rem;
+    }
+    .downloads a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <h1>Transcribr</h1>
+  <p class="sub">Upload audio → get transcript &amp; SRT</p>
+  <div class="card">
+    <form id="form">
+      <div class="dropzone" id="dropzone">
+        <input type="file" id="file" name="file" accept=".mp3,.mp4,.m4a,.wav,.webm,.ogg,.flac" />
+        <p><strong>Drop a file here</strong> or click to choose</p>
+        <p id="filename" style="margin-top: 0.35rem; font-size: 0.85rem;"></p>
+      </div>
+      <div class="model-row">
+        <label for="model">Model</label>
+        <select id="model" name="model">
+          <option value="tiny">Tiny (fast)</option>
+          <option value="base" selected>Base</option>
+          <option value="small">Small</option>
+          <option value="medium">Medium</option>
+          <option value="large">Large</option>
+        </select>
+      </div>
+      <button type="submit" class="btn" id="submit" disabled>Transcribe</button>
+    </form>
+    <div class="status" id="status"></div>
+  </div>
+
+  <script>
+    const dropzone = document.getElementById("dropzone");
+    const fileInput = document.getElementById("file");
+    const filenameEl = document.getElementById("filename");
+    const form = document.getElementById("form");
+    const submitBtn = document.getElementById("submit");
+    const statusEl = document.getElementById("status");
+
+    dropzone.addEventListener("click", () => fileInput.click());
+    dropzone.addEventListener("dragover", (e) => { e.preventDefault(); dropzone.classList.add("dragover"); });
+    dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
+    dropzone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropzone.classList.remove("dragover");
+      if (e.dataTransfer.files.length) {
+        fileInput.files = e.dataTransfer.files;
+        setFilename(e.dataTransfer.files[0].name);
+      }
+    });
+    fileInput.addEventListener("change", () => {
+      if (fileInput.files.length) setFilename(fileInput.files[0].name);
+    });
+
+    function setFilename(name) {
+      filenameEl.textContent = name;
+      submitBtn.disabled = false;
+    }
+
+    function setStatus(msg, type) {
+      statusEl.textContent = msg;
+      statusEl.className = "status visible " + (type || "");
+    }
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!fileInput.files.length) return;
+      const file = fileInput.files[0];
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("model", document.getElementById("model").value);
+      submitBtn.disabled = true;
+      setStatus("Uploading…", "processing");
+      let jobId;
+      try {
+        const r = await fetch("/api/upload", { method: "POST", body: formData });
+        const data = await r.json();
+        if (!r.ok) throw new Error(data.error || "Upload failed");
+        jobId = data.job_id;
+      } catch (err) {
+        setStatus(err.message, "error");
+        submitBtn.disabled = false;
+        return;
+      }
+      setStatus("Transcribing… (this may take a minute or two)", "processing");
+      const poll = setInterval(async () => {
+        try {
+          const r = await fetch("/api/status/" + jobId);
+          const data = await r.json();
+          if (data.status === "done") {
+            clearInterval(poll);
+            statusEl.innerHTML = "Done. <div class='downloads'><a href='" + data.download_txt + "' download>Download .txt</a> · <a href='" + data.download_srt + "' download>Download .srt</a></div>";
+            statusEl.className = "status visible done";
+            submitBtn.disabled = false;
+          } else if (data.status === "error") {
+            clearInterval(poll);
+            setStatus(data.error || "Transcription failed", "error");
+            submitBtn.disabled = false;
+          }
+        } catch (_) {}
+      }, 2000);
+    });
+  </script>
+</body>
+</html>
