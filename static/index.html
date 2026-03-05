@@ -111,11 +111,25 @@
       font-size: 0.9rem;
     }
     .downloads a:hover { text-decoration: underline; }
+    .transcript-box {
+      margin-top: 1rem;
+      padding: 1rem;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      max-height: 320px;
+      overflow-y: auto;
+      font-size: 0.9rem;
+      line-height: 1.55;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .transcript-box:empty { display: none; }
   </style>
 </head>
 <body>
   <h1>Transcribr</h1>
-  <p class="sub">Upload audio → get transcript &amp; SRT</p>
+  <p class="sub">Upload audio → see transcript, download as .txt or .md</p>
   <div class="card">
     <form id="form">
       <div class="dropzone" id="dropzone">
@@ -136,6 +150,7 @@
       <button type="submit" class="btn" id="submit" disabled>Transcribe</button>
     </form>
     <div class="status" id="status"></div>
+    <div class="transcript-box" id="transcript" aria-live="polite"></div>
   </div>
 
   <script>
@@ -179,6 +194,7 @@
       formData.append("file", file);
       formData.append("model", document.getElementById("model").value);
       submitBtn.disabled = true;
+      document.getElementById("transcript").textContent = "";
       setStatus("Uploading…", "processing");
       let jobId;
       try {
@@ -191,14 +207,28 @@
         submitBtn.disabled = false;
         return;
       }
-      setStatus("Transcribing… (this may take a minute or two)", "processing");
+      setStatus("Transcribing…", "processing");
+      const transcriptEl = document.getElementById("transcript");
+      function updateProgress(data) {
+        const seg = data.progress_segment || 0;
+        const total = data.progress_total || 0;
+        if (total > 0) {
+          setStatus("Transcribing… segment " + seg + " of " + total, "processing");
+        }
+        if (data.partial_transcript) {
+          transcriptEl.textContent = data.partial_transcript;
+        }
+      }
       const poll = setInterval(async () => {
         try {
           const r = await fetch("/api/status/" + jobId);
           const data = await r.json();
-          if (data.status === "done") {
+          if (data.status === "processing") {
+            updateProgress(data);
+          } else if (data.status === "done") {
             clearInterval(poll);
-            statusEl.innerHTML = "Done. <div class='downloads'><a href='" + data.download_txt + "' download>Download .txt</a> · <a href='" + data.download_srt + "' download>Download .srt</a></div>";
+            transcriptEl.textContent = data.transcript || "";
+            statusEl.innerHTML = "Done. <div class='downloads'><a href='" + data.download_txt + "' download>Download .txt</a> · <a href='" + data.download_md + "' download>Download .md</a> · <a href='" + data.download_srt + "' download>Download .srt</a></div>";
             statusEl.className = "status visible done";
             submitBtn.disabled = false;
           } else if (data.status === "error") {
@@ -207,7 +237,7 @@
             submitBtn.disabled = false;
           }
         } catch (_) {}
-      }, 2000);
+      }, 1000);
     });
   </script>
 </body>
